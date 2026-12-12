@@ -2,6 +2,11 @@
 
 Alle Änderungen an Event Timer, neueste zuerst. Versionen nach [Semantic Versioning](https://semver.org/lang/de/): PATCH = Fehlerbehebung, MINOR = neue Funktionen (Bestehendes läuft weiter), MAJOR = etwas Bestehendes ändert sich.
 
+## Unveröffentlicht (0.7.1-dev)
+
+### Behoben
+- **Jeder Build ist erkennbar:** Zwischen Releases zeigt Event Timer die nächste Version mit der Zahl der Commits und dem Commit, z. B. `v0.7.1-dev.312 · a1b2c3d` neben dem Namen und unter *Über* (`--version`: `0.7.1-dev.312+a1b2c3d`). Bisher stand dort bei jedem Stand `0.7.0`, nur der Commit unterschied sich. Uncommittete Änderungen zeigen `· dirty`. Ohne git im PATH nutzt der Build das git von GitHub Desktop, ohne jedes git liest er den Commit aus `.git`.
+
 ## 0.7.0 – 2026-11-05
 
 Neues Aussehen, gleiche Funktionen. Gespeicherte Shows, Designs, PIN und Companion-Befehle aus 0.6 laufen unverändert weiter.

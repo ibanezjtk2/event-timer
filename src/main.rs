@@ -30,8 +30,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub const APP_ID: &str = "event-timer";
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-/// Commit the binary was built from (set by build.rs).
+/// Version of this build (set by build.rs): `0.7.1-dev.312` between releases,
+/// `0.7.0` for a release.
+pub const VERSION: &str = env!("ET_VERSION");
+/// Commit the binary was built from (set by build.rs), `.dirty` with
+/// uncommitted changes.
 pub const COMMIT: &str = env!("ET_COMMIT");
 const DEFAULT_PORT: u16 = 2468;
 /// Save attempts when the system asks the program to stop (Ctrl+C, logout, kill).

@@ -13,6 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 } # full history: the version counts the commits
       # pinned so new Clippy lints in a Rust release don't break CI unannounced;
       # bump deliberately and fix what it reports
       - uses: dtolnay/rust-toolchain@master
@@ -30,6 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 } # full history: the version counts the commits
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
@@ -55,6 +57,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 } # full history: the version counts the commits
       - uses: dtolnay/rust-toolchain@stable
 
       - name: Version
@@ -120,6 +123,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 } # full history: the version counts the commits
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: |
@@ -140,6 +144,7 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 } # full history: the version counts the commits
       - uses: actions/download-artifact@v4
         with: { path: dist, merge-multiple: true }
       - name: Release notes from CHANGELOG.md
