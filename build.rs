@@ -3,7 +3,12 @@
 
 // Embeds everything under web/ into the binary and, for Windows, the app
 // icon plus version details (shown in Explorer and Task Manager).
-use std::{env, fs, path::Path};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    process::Command,
+    sync::OnceLock,
+};
 
 fn walk(dir: &Path, base: &Path, out: &mut Vec<String>) {
     let mut entries: Vec<_> = fs::read_dir(dir).expect("web dir").flatten().collect();
@@ -41,8 +46,107 @@ fn walk(dir: &Path, base: &Path, out: &mut Vec<String>) {
     }
 }
 
-/// Short commit hash for the visible version ("0.7.0+a1b2c3d"); "dev" without git.
-fn commit_hash() -> String {
+/// The git to run: the one on the PATH, else the one GitHub Desktop brings
+/// along (machines with only GitHub Desktop otherwise built without a number).
+fn git_program() -> Option<PathBuf> {
+    static FOUND: OnceLock<Option<PathBuf>> = OnceLock::new();
+    FOUND
+        .get_or_init(|| {
+            let works = |p: &Path| {
+                Command::new(p)
+                    .arg("--version")
+                    .output()
+                    .is_ok_and(|o| o.status.success())
+            };
+            let on_path = Path::new("git");
+            if works(on_path) {
+                return Some(on_path.to_path_buf());
+            }
+            github_desktop_gits()
+                .into_iter()
+                .find(|p| p.is_file() && works(p))
+        })
+        .clone()
+}
+
+/// Where GitHub Desktop keeps its git, newest version first.
+fn github_desktop_gits() -> Vec<PathBuf> {
+    if cfg!(windows) {
+        let Some(base) = env::var_os("LOCALAPPDATA") else {
+            return Vec::new();
+        };
+        let mut apps: Vec<PathBuf> = fs::read_dir(Path::new(&base).join("GitHubDesktop"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with("app-"))
+            })
+            .collect();
+        let key = |p: &PathBuf| -> Vec<u32> {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or_default()
+                .trim_start_matches("app-")
+                .split('.')
+                .map(|x| x.parse().unwrap_or(0))
+                .collect()
+        };
+        apps.sort_by_key(|p| std::cmp::Reverse(key(p)));
+        apps.into_iter()
+            .map(|a| a.join("resources/app/git/cmd/git.exe"))
+            .collect()
+    } else if cfg!(target_os = "macos") {
+        let home = env::var_os("HOME").unwrap_or_default();
+        [
+            PathBuf::from("/Applications"),
+            Path::new(&home).join("Applications"),
+        ]
+        .iter()
+        .map(|r| r.join("GitHub Desktop.app/Contents/Resources/app/git/bin/git"))
+        .collect()
+    } else {
+        Vec::new()
+    }
+}
+
+fn git(args: &[&str]) -> Option<String> {
+    Command::new(git_program()?)
+        .args(args)
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+/// The current commit straight from `.git`, for machines without any git.
+fn commit_from_dot_git() -> Option<String> {
+    let head = fs::read_to_string(".git/HEAD").ok()?;
+    let head = head.trim();
+    let full = match head.strip_prefix("ref: ") {
+        None => head.to_string(),
+        Some(name) => match fs::read_to_string(format!(".git/{name}")) {
+            Ok(id) => id.trim().to_string(),
+            Err(_) => fs::read_to_string(".git/packed-refs")
+                .ok()?
+                .lines()
+                .find_map(|l| l.strip_suffix(name).map(|id| id.trim().to_string()))?,
+        },
+    };
+    let short: String = full.chars().take(7).collect();
+    (short.len() == 7 && short.chars().all(|c| c.is_ascii_hexdigit())).then_some(short)
+}
+
+/// Which build this is: `ET_VERSION` (`0.7.1-dev.312` between releases,
+/// `0.7.0` for a release) and `ET_COMMIT` (`a1b2c3d`, `.dirty` with
+/// uncommitted changes; "dev" without git). `--version` shows
+/// `0.7.1-dev.312+a1b2c3d`. Number and commit come from git at every build.
+fn build_info() -> (String, String) {
     // HEAD only names the branch; the branch file (or packed-refs) moves with each commit.
     // Only files that exist: cargo treats a missing one as always changed (full rebuild every time).
     let watch = |p: String| {
@@ -52,28 +156,45 @@ fn commit_hash() -> String {
     };
     watch(".git/HEAD".into());
     watch(".git/packed-refs".into());
+    watch(".git/index".into()); // staging changes `dirty`
     if let Ok(head) = fs::read_to_string(".git/HEAD") {
         if let Some(r) = head.trim().strip_prefix("ref: ") {
             watch(format!(".git/{r}"));
         }
     }
+    println!("cargo:rerun-if-changed=src"); // edits change `dirty`
     println!("cargo:rerun-if-env-changed=ET_COMMIT");
-    if let Ok(c) = env::var("ET_COMMIT") {
-        return c;
-    }
-    std::process::Command::new("git")
-        .args(["rev-parse", "--short=7", "HEAD"])
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .and_then(|o| String::from_utf8(o.stdout).ok())
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "dev".into())
+
+    let version = env::var("CARGO_PKG_VERSION").unwrap();
+    // A shallow clone knows only some commits: no number beats a wrong one.
+    let count = (git(&["rev-parse", "--is-shallow-repository"]).as_deref() == Some("false"))
+        .then(|| git(&["rev-list", "--count", "HEAD"]))
+        .flatten();
+    let shown = match count {
+        Some(n) if version.contains('-') => format!("{version}.{n}"),
+        _ => version,
+    };
+    let commit = match env::var("ET_COMMIT") {
+        Ok(c) if !c.trim().is_empty() => return (shown, c),
+        _ => git(&["rev-parse", "--short=7", "HEAD"])
+            .or_else(commit_from_dot_git)
+            .unwrap_or_else(|| "dev".into()),
+    };
+    let dirty = git(&["status", "--porcelain", "--untracked-files=no"]).is_some();
+    (
+        shown,
+        if dirty {
+            format!("{commit}.dirty")
+        } else {
+            commit
+        },
+    )
 }
 
 fn main() {
-    println!("cargo:rustc-env=ET_COMMIT={}", commit_hash());
+    let (version, commit) = build_info();
+    println!("cargo:rustc-env=ET_VERSION={version}");
+    println!("cargo:rustc-env=ET_COMMIT={commit}");
     windows_resources();
     let web = Path::new("web");
     println!("cargo:rerun-if-changed=web");

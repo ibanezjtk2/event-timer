@@ -17,6 +17,13 @@
     return Number.isInteger(m) ? String(m) : E.formatMs(ms);
   };
   const store = root.ETTransport.store;
+  /** "v0.7.1-dev.312 · a1b2c3d" between releases (" · dirty" for uncommitted changes), "v0.7.0" for a release */
+  const shownVersion = (version, commit) => {
+    if (!version) return '';
+    const dirty = /\.dirty$/.test(commit || '');
+    const sha = (commit || '').replace(/\.dirty$/, '');
+    return ['v' + version, version.includes('-') && sha ? sha : '', dirty ? 'dirty' : ''].filter(Boolean).join(' · ');
+  };
 
   function mount(app, tr) {
     // sel = the timer being controlled · selScreen = the selected screen ("p…") or group ("g…")
@@ -990,7 +997,7 @@
         const now = tr.now();
         const clk = D.clockText(now, true);
         setCells(hdrTime, clk);
-        const ver = (tr.meta && tr.meta.version) || root.ET_VERSION || '';
+        const ver = shownVersion((tr.meta && tr.meta.version) || root.ET_VERSION || '', tr.meta && tr.meta.commit);
         if (brandVer.textContent !== ver) brandVer.textContent = ver;
         tickCues(s, now);
         tickTimeline(s, now);
@@ -1475,7 +1482,7 @@
       out.push(h('div', { class: 'section about' },
         h('h3', { class: 'section-title' }, t('Über Event Timer')),
         root.ETUI.logo('about-mark'),
-        h('p', { class: 'help' }, t('Version') + ' ' + (m.version || root.ET_VERSION || '') + (m.commit ? '+' + m.commit : '') + ' · © 2026 Felix Spindler · ',
+        h('p', { class: 'help' }, t('Version') + ' ' + shownVersion(m.version || root.ET_VERSION || '', m.commit) + ' · © 2026 Felix Spindler · ',
           h('a', { href: 'mailto:f-spindler@pm.me' }, 'f-spindler@pm.me'), ' · ' + t('Lizenz') + ': GPL-3.0-or-later'),
         h('p', { class: 'help' }, t('Schriften: IBM Plex und D-DIN (SIL Open Font License 1.1). Icons: Phosphor (MIT).') + ' ',
           h('a', { href: root.ETUI.asset('licenses/IBM-Plex-OFL.txt'), target: '_blank', rel: 'noopener' }, 'Plex'), ' · ',
